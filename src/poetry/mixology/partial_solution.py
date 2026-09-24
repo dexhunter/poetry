@@ -68,8 +68,8 @@ class PartialSolution:
     def unsatisfied(self) -> list[Dependency]:
         return [
             term.dependency
-            for term in self._positive.values()
-            if term.dependency.complete_name not in self._decisions
+            for name, term in self._positive.items()
+            if name not in self._decisions
         ]
 
     def decide(self, package: Package) -> None:
@@ -205,11 +205,12 @@ class PartialSolution:
         return self.relation(term) == SetRelation.SUBSET
 
     def relation(self, term: Term) -> str:
-        positive = self._positive.get(term.dependency.complete_name)
+        name = term.dependency.complete_name
+        positive = self._positive.get(name)
         if positive is not None:
             return positive.relation(term)
 
-        negative = self._negative.get(term.dependency.complete_name)
+        negative = self._negative.get(name)
         if negative is None:
             return SetRelation.OVERLAPPING
 

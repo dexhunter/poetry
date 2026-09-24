@@ -179,6 +179,9 @@ class VersionSolver:
         ] = collections.defaultdict(set)
         self._solution = PartialSolution()
         self._get_comp_key_cached = functools.cache(self._get_comp_key)
+        # The comparison key of the dependency object most recently seen for each
+        # package, see _get_comp_key_for_unsatisfied().
+        self._comp_key_by_name: dict[str, tuple[Dependency, CompKey]] = {}
 
     @property
     def solution(self) -> PartialSolution:
@@ -634,11 +637,32 @@ class VersionSolver:
                 preference = Preference.USE_LATEST
         return preference, -num_deps_upper_bound, not has_deps, -num_packages
 
+    def _get_comp_key_for_unsatisfied(self, dependency: Dependency) -> CompKey:
+        """
+        Returns the comparison key of an unsatisfied dependency.
+
+        _get_comp_key_cached() is keyed by dependency equality. The unsatisfied
+        dependencies are mostly new (but equal) objects because each derivation and
+        each backtrack creates a new term for the affected package, so nearly every
+        cache hit pays a full Dependency.__eq__(), which compares name, source and
+        constraint. Between two calls of _choose_next(), however, the dependency
+        objects of the packages that were not affected are the same objects.
+        Therefore, we remember the dependency object most recently seen for each
+        package (there is at most one positive term per package in the partial
+        solution) and reuse its key as long as it is still the same object.
+        """
+        name = dependency.complete_name
+        entry = self._comp_key_by_name.get(name)
+        if entry is None or entry[0] is not dependency:
+            entry = (dependency, self._get_comp_key_cached(dependency))
+            self._comp_key_by_name[name] = entry
+        return entry[1]
+
     def _choose_next(self, unsatisfied: list[Dependency]) -> Dependency:
         """
         Chooses the next package to resolve.
         """
-        return min(unsatisfied, key=self._get_comp_key_cached)
+        return min(unsatisfied, key=self._get_comp_key_for_unsatisfied)
 
     def _choose_package_version(self) -> str | None:
         """
